@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Accelerometer</title>
+<meta name="description" content="Live three-axis accelerometer for iPhone Safari: readings in m/s² or g, a scrolling graph, a bubble level and CSV recording.">
+<meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1113" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Accelerometer">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<style>
+/*
+VOICE    a precise bench instrument: calm, exact, nothing decorative
+IDEA     a seismograph drum: live ink traces running across graph paper
+PICTURE  the live X/Y/Z trace, large, and a bubble level that becomes a wall level when the phone stands up
+COLOUR   paper by day, graphite at night; X red, Y amber, Z blue, the total in plain ink
+TYPE     the phone's own system face with tabular figures, so digits never jitter
+LAYOUT   one column on a phone, two from 760px; Start and Record sit in a dock under the thumb
+*/
+:root{--bg:#f3f1ec;--panel:#fff;--line:#dedad2;--grid:#ebe7df;--ink:#16181b;--mute:#5f636a;--x:#d23a2c;--y:#a36f00;--z:#1d6bd0;--ok:#16181b;--on:#fff;--dock:rgba(243,241,236,.88);color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1113;--panel:#171a1e;--line:#2a2e35;--grid:#1f2328;--ink:#eef0f2;--mute:#9399a1;--x:#ff6b5b;--y:#f2c14e;--z:#5aa9ff;--ok:#eef0f2;--on:#3a4049;--dock:rgba(15,17,19,.88)}}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--z);outline-offset:2px}
+.app{max-width:1100px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 16px) max(16px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 112px) max(16px,env(safe-area-inset-left));display:grid;gap:14px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:22px;line-height:1.1;margin:0;font-weight:700}
+h2{font-size:17px;margin:0;font-weight:650}
+.pill{font-size:13px;color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:4px 11px;white-space:nowrap}
+.pill.on{color:var(--ink)}
+.pill.on::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--x);margin-right:7px;vertical-align:1px;animation:blink 1.2s ease-in-out infinite}
+@keyframes blink{50%{opacity:.25}}
+.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+.lbl{display:block;font-size:13px;color:var(--mute)}
+.big{font-size:clamp(46px,15vw,68px);font-weight:700;line-height:1;letter-spacing:-.02em;white-space:nowrap}
+.unit{font-size:17px;color:var(--mute);margin-left:6px;font-weight:500}
+.peak{font-size:15px;color:var(--mute);white-space:nowrap}
+.peak b{color:var(--ink);font-weight:600}
+.link{background:none;border:0;padding:10px 4px;color:var(--z);font-size:15px;min-height:44px}
+.msg{margin:0;padding:12px 14px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-size:15px}
+.msg.err{border-color:var(--x);color:var(--x)}
+.msg:empty{display:none}
+.opts{display:flex;flex-wrap:wrap;gap:10px}
+.seg{display:flex;background:var(--grid);border-radius:12px;padding:3px;flex:1 1 200px}
+.seg button{flex:1;border:0;background:none;border-radius:9px;min-height:40px;font-size:15px;color:var(--mute);white-space:nowrap;padding:0 8px}
+.seg button[aria-pressed=true]{background:var(--on);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.axes{display:grid;gap:8px}
+.ax{display:grid;grid-template-columns:18px 92px minmax(0,1fr);align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.nm{font-weight:700;font-size:17px}
+.ax[data-a=x] .nm{color:var(--x)}.ax[data-a=y] .nm{color:var(--y)}.ax[data-a=z] .nm{color:var(--z)}
+.val{font-size:23px;font-weight:600;text-align:right;white-space:nowrap}
+.meter{position:relative;height:10px;background:var(--grid);border-radius:5px;overflow:hidden}
+.meter::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--mute)}
+.meter i{position:absolute;top:0;bottom:0;left:50%;width:0}
+.ax[data-a=x] i{background:var(--x)}.ax[data-a=y] i{background:var(--y)}.ax[data-a=z] i{background:var(--z)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.fig{position:relative;height:210px}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:15px;text-align:center;padding:0 20px}
+.empty span{background:var(--panel);padding:4px 10px;border-radius:8px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mute);margin-top:10px}
+.sw{display:inline-block;width:16px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.level{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:16px;align-items:center}
+.level svg{width:100%;height:auto;display:block}
+.ring{fill:none;stroke:var(--line);stroke-width:1.5}
+.tgt{stroke:var(--mute)}
+.bub{fill:var(--z);fill-opacity:.85;stroke:var(--panel);stroke-width:2}
+.hz{stroke:var(--z);stroke-width:4;stroke-linecap:round}
+.lvMain{font-size:40px;font-weight:700;line-height:1.05;display:block;white-space:nowrap}
+.lvSub{font-size:15px;color:var(--mute)}
+.isLevel .lvMain{color:var(--z)}
+.rec .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn{min-height:44px;padding:0 16px;border-radius:11px;border:1px solid var(--line);background:var(--bg);font-size:15px;font-weight:600}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.recInfo{color:var(--mute);font-size:15px;margin:4px 0 0}
+.note{font-size:15px;color:var(--mute);margin:0}
+.dock{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--dock);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:10px max(16px,env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.dock>div{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10px}
+.go,.recb{min-height:54px;border-radius:14px;font-size:17px;font-weight:650;border:0}
+.go{background:var(--ink);color:var(--bg)}
+.recb{background:var(--panel);border:1px solid var(--line)}
+.recb::before{content:"";display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--x);margin-right:8px;vertical-align:0}
+.recb.on{background:var(--x);color:#fff;border-color:var(--x)}
+.recb.on::before{background:#fff;border-radius:2px}
+.recb:disabled{color:var(--mute)}
+.recb:disabled::before{opacity:.4}
+@media (min-width:760px){.app{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}.top,.hero,.msg,.opts{grid-column:1/-1}.axes{grid-column:1}.plotc{grid-column:2;grid-row:span 2}}
+@media (max-width:380px){.ax{grid-template-columns:16px 80px minmax(0,1fr);padding:10px 12px}.val{font-size:20px}.level{grid-template-columns:minmax(0,140px) minmax(0,1fr)}.lvMain{font-size:32px}}
+@media (prefers-reduced-motion:reduce){.pill.on::before{animation:none}}
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <h1>Accelerometer</h1>
+    <span id="status" class="pill">Off</span>
+  </header>
+
+  <section class="hero" aria-label="Total acceleration">
+    <div>
+      <span class="lbl" id="totLbl">Total, with gravity</span>
+      <span id="tot" class="big">0.00</span><span class="unit u">m/s²</span>
+    </div>
+    <div class="peak">Peak <b id="peak">0.00</b> <span class="u">m/s²</span> <button id="rstPeak" class="link" type="button">Reset</button></div>
+  </section>
+
+  <p id="msg" class="msg" role="status" aria-live="polite">Tap <b>Start</b>. Safari will ask to use motion and orientation — tap <b>Allow</b>.</p>
+
+  <section class="opts" aria-label="Settings">
+    <div class="seg" role="group" aria-label="What to measure">
+      <button type="button" data-mode="g">With gravity</button>
+      <button type="button" data-mode="lin">Motion only</button>
+    </div>
+    <div class="seg" role="group" aria-label="Units">
+      <button type="button" data-unit="ms2">m/s²</button>
+      <button type="button" data-unit="g">g</button>
+    </div>
+  </section>
+
+  <section class="axes" aria-label="Axis readings">
+    <div class="ax" data-a="x"><span class="nm">X</span><span class="val" id="vx">0.00</span><div class="meter"><i id="mx"></i></div></div>
+    <div class="ax" data-a="y"><span class="nm">Y</span><span class="val" id="vy">0.00</span><div class="meter"><i id="my"></i></div></div>
+    <div class="ax" data-a="z"><span class="nm">Z</span><span class="val" id="vz">0.00</span><div class="meter"><i id="mz"></i></div></div>
+  </section>
+
+  <section class="card plotc" aria-label="Graph of the last 10 seconds">
+    <div class="fig"><canvas id="plot"></canvas><div class="empty" id="plotEmpty"><span>The last 10 seconds will draw here</span></div></div>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--x)"></i>X</span>
+      <span><i class="sw" style="background:var(--y)"></i>Y</span>
+      <span><i class="sw" style="background:var(--z)"></i>Z</span>
+      <span id="scale">Scale ±12 m/s² · last 10 s</span>
+    </div>
+  </section>
+
+  <section class="card level" id="levelCard" aria-label="Level">
+    <svg viewBox="-110 -110 220 220" aria-hidden="true">
+      <g id="flat">
+        <circle r="104" class="ring"/><circle r="54" class="ring"/><circle r="20" class="ring tgt"/>
+        <path d="M-104 0H104M0-104V104" class="ring"/>
+        <circle id="bub" r="17" class="bub"/>
+      </g>
+      <g id="wall" style="display:none">
+        <circle r="104" class="ring"/>
+        <path d="M-104 0H104M0-104V104" class="ring"/>
+        <g id="hz"><path d="M-96 0H96" class="hz"/></g>
+      </g>
+    </svg>
+    <div>
+      <span class="lbl" id="lvLbl">Tilt from flat</span>
+      <span class="lvMain" id="lvMain">0.0°</span>
+      <span class="lvSub" id="lvSub">Lay the phone on a surface to check it is level.</span>
+    </div>
+  </section>
+
+  <section class="card rec" aria-label="Recording">
+    <h2>Recording</h2>
+    <p class="recInfo" id="recInfo">Tap Record to capture X, Y and Z, with and without gravity, in m/s².</p>
+    <div class="row" id="recActions" hidden>
+      <button id="save" class="btn pri" type="button">Save CSV</button>
+      <button id="copy" class="btn" type="button">Copy CSV</button>
+      <button id="discard" class="btn" type="button">Discard</button>
+    </div>
+  </section>
+
+  <p class="note">The axes are fixed to the phone: X runs left to right across the screen, Y from bottom to top, Z out of the screen toward you. Lying flat with the screen up, X and Y read about 0 and Z about +9.81 m/s² (1 g). Motion only takes gravity out, so a phone at rest reads about 0. Readings look backwards? <button id="flip" class="link" type="button">Flip the axes</button></p>
+</main>
+
+<div class="dock"><div>
+  <button id="go" class="go" type="button">Start</button>
+  <button id="recBtn" class="recb" type="button" disabled>Record</button>
+</div></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const G = 9.80665, WIN = 10000, MAXROWS = 216000, R2D = 180 / Math.PI;
+const hasDM = typeof DeviceMotionEvent !== 'undefined';
+const askFirst = hasDM && typeof DeviceMotionEvent.requestPermission === 'function';
+// iPhone Safari has historically reported the axes reversed from the web standard.
+// The direction is checked from live readings at Start; this is only the guess until then.
+const guess = askFirst ? -1 : 1;
+const prefs = {mode: 'g', unit: 'ms2'};
+try { const p = JSON.parse(localStorage.getItem('accel-prefs') || '{}'); if (p.mode === 'lin' || p.mode === 'g') prefs.mode = p.mode; if (p.unit === 'g' || p.unit === 'ms2') prefs.unit = p.unit; } catch (e) {}
+const S = {run: false, data: false, sign: null, votes: [], seen: 0, flip: 1, peak: 0, cur: null, gf: null, hist: [],
+  rec: null, done: null, rows: [], hz: 0, cnt: 0, cntT: 0, lock: null, dog: 0, wall: false, raf: 0};
+
+const msg = (html, err) => { const m = $('msg'); m.innerHTML = html; m.classList.toggle('err', !!err); };
+const div = () => prefs.unit === 'g' ? G : 1;
+const dp = () => prefs.unit === 'g' ? 3 : 2;
+const fmt = v => { const s = v.toFixed(dp()); return Number(s) === 0 ? (0).toFixed(dp()) : (v > 0 ? '+' : '−') + s.replace('-', ''); };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+function setStatus() {
+  const p = $('status');
+  p.classList.toggle('on', S.run && S.data);
+  p.textContent = !S.run ? (S.data ? 'Paused' : 'Off') : !S.data ? 'Starting…' : S.hz ? `Live · ${S.hz} Hz` : 'Live';
+}
+
+function onMotion(e) {
+  const ig = e.accelerationIncludingGravity;
+  if (!ig || ig.x == null || ig.y == null || ig.z == null) return;
+  const t = performance.now();
+  if (!S.data) { S.data = true; clearTimeout(S.dog); msg(''); $('plotEmpty').hidden = true; S.cntT = t; S.cnt = 0; setStatus(); }
+  if (S.sign === null) {
+    // While you look at the screen it faces up or toward you, so in standard axes Y + Z is clearly positive.
+    const v = ig.y + ig.z; S.seen++;
+    if (Math.abs(v) > 4) S.votes.push(v > 0 ? 1 : -1);
+    if (S.votes.length >= 12) S.sign = S.votes.reduce((a, b) => a + b, 0) >= 0 ? 1 : -1;
+    else if (S.seen >= 180) S.sign = guess;
+    if (S.sign !== null && S.sign !== guess) { S.hist.length = 0; S.gf = null; S.peak = 0; }
+  }
+  const k = (S.sign === null ? guess : S.sign) * S.flip;
+  const g = [ig.x * k, ig.y * k, ig.z * k];
+  if (!S.gf) S.gf = g.slice(); else for (let i = 0; i < 3; i++) S.gf[i] += (g[i] - S.gf[i]) * 0.12;
+  const la = e.acceleration;
+  const l = la && la.x != null && la.y != null && la.z != null ? [la.x * k, la.y * k, la.z * k] : g.map((v, i) => v - S.gf[i]);
+  S.cur = {t, g, l};
+  S.hist.push(S.cur);
+  while (S.hist.length && t - S.hist[0].t > WIN + 400) S.hist.shift();
+  const v = prefs.mode === 'lin' ? l : g, m = Math.hypot(v[0], v[1], v[2]);
+  if (m > S.peak) S.peak = m;
+  S.cnt++;
+  if (t - S.cntT >= 1000) { S.hz = Math.round(S.cnt * 1000 / (t - S.cntT)); S.cnt = 0; S.cntT = t; setStatus(); }
+  if (S.rec) { if (S.rows.length < MAXROWS) S.rows.push([(t - S.rec.t0) / 1000, l[0], l[1], l[2], g[0], g[1], g[2]]); else stopRec(); }
+}
+
+function start() {
+  window.addEventListener('devicemotion', onMotion);
+  S.run = true; S.sign = null; S.votes = []; S.seen = 0;
+  $('go').textContent = 'Stop'; $('recBtn').disabled = false;
+  setStatus();
+  if (!S.data) msg('Starting… hold the phone so you can see the screen.');
+  clearTimeout(S.dog);
+  S.dog = setTimeout(() => {
+    if (S.run && !S.data) msg('No readings are coming in. This needs a phone with motion sensors, with the page open in <b>Safari</b>. If you opened it inside another app, tap the Safari button or “Open in Safari” and try again.', true);
+  }, 2500);
+  wake();
+  cancelAnimationFrame(S.raf); loop();
+}
+
+function stop() {
+  window.removeEventListener('devicemotion', onMotion);
+  if (S.rec) stopRec();
+  S.run = false; clearTimeout(S.dog); cancelAnimationFrame(S.raf);
+  $('go').textContent = 'Start'; $('recBtn').disabled = true;
+  if (S.lock) { S.lock.release().catch(() => {}); S.lock = null; }
+  if (!S.data) msg('Tap <b>Start</b>. Safari will ask to use motion and orientation — tap <b>Allow</b>.');
+  setStatus(); render();
+}
+
+function denied() {
+  msg('Motion access was turned down, so Safari won’t share the sensors. To fix it: close this tab, open the link again in a new tab, tap <b>Start</b> and choose <b>Allow</b>. If Safari doesn’t ask again, quit Safari fully (swipe it away in the app switcher) and retry.', true);
+}
+
+$('go').addEventListener('click', () => {
+  if (S.run) return stop();
+  if (!window.isSecureContext) return msg('This page must be opened from an https:// address for Safari to share motion data.', true);
+  if (!hasDM) return msg('This browser has no motion sensor support. Open the page in Safari on your iPhone.', true);
+  if (askFirst) {
+    msg('Waiting for you to tap <b>Allow</b>…');
+    let p;
+    try { p = DeviceMotionEvent.requestPermission(); } catch (e) { return denied(); }
+    Promise.resolve(p).then(r => r === 'granted' ? start() : denied(), denied);
+  } else start();
+});
+
+async function wake() {
+  try { if ('wakeLock' in navigator && !S.lock) { S.lock = await navigator.wakeLock.request('screen'); S.lock.addEventListener('release', () => { S.lock = null; }); } } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.run) wake(); });
+
+/* ---------- drawing ---------- */
+const cv = $('plot'), ctx = cv.getContext('2d'), col = {};
+function readCols() { const cs = getComputedStyle(document.documentElement); for (const k of ['x', 'y', 'z', 'ink', 'mute', 'grid', 'line']) col[k] = cs.getPropertyValue('--' + k).trim(); }
+function nice(r) { const e = Math.pow(10, Math.floor(Math.log10(r))); for (const m of [1, 2, 2.5, 5, 10]) if (m * e >= r - 1e-9) return m * e; return 10 * e; }
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  const pw = Math.round(W * dpr), ph = Math.round(H * dpr);
+  if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const key = prefs.mode === 'lin' ? 'l' : 'g', d = div();
+  let mx = 0;
+  for (const s of S.hist) for (const v of s[key]) { const a = Math.abs(v); if (a > mx) mx = a; }
+  const R = nice(Math.max(mx * 1.08, prefs.mode === 'lin' ? 2 : 12) / d) * d;
+  const half = H / 2 - 6, y = v => H / 2 - v / R * half;
+  ctx.lineWidth = 1; ctx.strokeStyle = col.grid;
+  ctx.beginPath();
+  for (let i = 1; i < 10; i++) { const x = Math.round(W * i / 10) + .5; ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+  for (const f of [-1, -.5, .5, 1]) { const yy = Math.round(y(f * R)) + .5; ctx.moveTo(0, yy); ctx.lineTo(W, yy); }
+  ctx.stroke();
+  ctx.strokeStyle = col.mute; ctx.beginPath(); ctx.moveTo(0, Math.round(H / 2) + .5); ctx.lineTo(W, Math.round(H / 2) + .5); ctx.stroke();
+  $('scale').textContent = `Scale ±${+(R / d).toFixed(3)} ${prefs.unit === 'g' ? 'g' : 'm/s²'} · last 10 s`;
+  if (!S.hist.length) return;
+  const now = S.run ? Math.max(performance.now(), S.cur.t) : S.cur.t;
+  ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ['x', 'y', 'z'].forEach((a, i) => {
+    ctx.strokeStyle = col[a]; ctx.beginPath();
+    S.hist.forEach((s, n) => { const xx = W - (now - s.t) / WIN * W, yy = y(clamp(s[key][i], -R, R)); n ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy); });
+    ctx.stroke();
+  });
+}
+
+function level() {
+  if (!S.gf) return;
+  const [x, y, z] = S.gf, n = Math.hypot(x, y, z) || 1, flat = Math.abs(z) / n;
+  if (S.wall && flat > 0.78) S.wall = false; else if (!S.wall && flat < 0.62) S.wall = true;
+  $('flat').style.display = S.wall ? 'none' : ''; $('wall').style.display = S.wall ? '' : 'none';
+  let off;
+  if (!S.wall) {
+    const ax = Math.asin(clamp(x / n, -1, 1)) * R2D, ay = Math.asin(clamp(y / n, -1, 1)) * R2D;
+    let px = ax * 9, py = -ay * 9; const r = Math.hypot(px, py); if (r > 86) { px *= 86 / r; py *= 86 / r; }
+    $('bub').setAttribute('cx', px.toFixed(1)); $('bub').setAttribute('cy', py.toFixed(1));
+    off = Math.acos(clamp(flat, 0, 1)) * R2D;
+    $('lvLbl').textContent = 'Tilt from flat';
+    $('lvSub').textContent = `Side to side ${ax.toFixed(1)}°, top to bottom ${ay.toFixed(1)}°`;
+  } else {
+    const th = Math.atan2(x, y) * R2D;
+    $('hz').setAttribute('transform', `rotate(${th.toFixed(2)})`);
+    off = Math.abs(th - 90 * Math.round(th / 90));
+    $('lvLbl').textContent = 'Off level, standing on an edge';
+    $('lvSub').textContent = 'Stand the phone on its long or short edge against the thing you want to level.';
+  }
+  $('lvMain').textContent = (off < 0.05 ? 0 : off).toFixed(1) + '°';
+  $('levelCard').classList.toggle('isLevel', off < 0.5);
+}
+
+function render() {
+  const c = S.cur, d = div();
+  if (c) {
+    const v = prefs.mode === 'lin' ? c.l : c.g, range = prefs.mode === 'lin' ? G : 2 * G;
+    ['x', 'y', 'z'].forEach((a, i) => {
+      $('v' + a).textContent = fmt(v[i] / d);
+      const w = Math.min(Math.abs(v[i]) / range, 1) * 50, b = $('m' + a);
+      b.style.width = w + '%'; b.style.left = (v[i] >= 0 ? 50 : 50 - w) + '%';
+    });
+    $('tot').textContent = (Math.hypot(v[0], v[1], v[2]) / d).toFixed(dp());
+    level();
+  }
+  $('peak').textContent = (S.peak / d).toFixed(dp());
+  if (S.rec) $('recInfo').textContent = `Recording… ${((performance.now() - S.rec.t0) / 1000).toFixed(1)} s · ${S.rows.length.toLocaleString()} samples`;
+  draw();
+}
+function loop() { render(); S.raf = requestAnimationFrame(loop); }
+
+/* ---------- settings ---------- */
+function applyPrefs() {
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === prefs.mode));
+  document.querySelectorAll('[data-unit]').forEach(b => b.setAttribute('aria-pressed', b.dataset.unit === prefs.unit));
+  document.querySelectorAll('.u').forEach(u => { u.textContent = prefs.unit === 'g' ? 'g' : 'm/s²'; });
+  $('totLbl').textContent = prefs.mode === 'lin' ? 'Total, motion only' : 'Total, with gravity';
+  try { localStorage.setItem('accel-prefs', JSON.stringify(prefs)); } catch (e) {}
+  render();
+}
+document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { if (prefs.mode !== b.dataset.mode) { prefs.mode = b.dataset.mode; S.peak = 0; applyPrefs(); } }));
+document.querySelectorAll('[data-unit]').forEach(b => b.addEventListener('click', () => { prefs.unit = b.dataset.unit; applyPrefs(); }));
+$('rstPeak').addEventListener('click', () => { S.peak = 0; render(); });
+$('flip').addEventListener('click', () => { S.flip *= -1; S.hist.length = 0; S.gf = null; S.peak = 0; S.cur = null; render(); });
+
+/* ---------- recording ---------- */
+function startRec() {
+  S.rows = []; S.rec = {t0: performance.now(), at: new Date()};
+  $('recActions').hidden = true; $('recBtn').textContent = 'Stop'; $('recBtn').classList.add('on');
+}
+function stopRec() {
+  S.done = S.rec; S.rec = null;
+  $('recBtn').textContent = 'Record'; $('recBtn').classList.remove('on');
+  const n = S.rows.length;
+  if (!n) { $('recInfo').textContent = 'Nothing was captured. Tap Record while the readings are live.'; return; }
+  const dur = S.rows[n - 1][0];
+  $('recInfo').textContent = `${n.toLocaleString()} samples over ${dur.toFixed(1)} s` + (dur > 0 ? ` (about ${Math.round((n - 1) / dur)} per second)` : '') + (n >= MAXROWS ? ' — stopped at the one-hour limit.' : '.') + ' Values in m/s².';
+  $('recActions').hidden = false;
+}
+$('recBtn').addEventListener('click', () => { if (!S.run) return; S.rec ? stopRec() : startRec(); });
+
+function csv() {
+  return 'time_s,x_motion,y_motion,z_motion,x_with_gravity,y_with_gravity,z_with_gravity\n' +
+    S.rows.map(r => r.map((v, i) => v.toFixed(i ? 4 : 3)).join(',')).join('\n') + '\n';
+}
+function fileName() {
+  const d = (S.done && S.done.at) || new Date(), p = n => String(n).padStart(2, '0');
+  return `accelerometer-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}.csv`;
+}
+function download(text, name) {
+  const url = URL.createObjectURL(new Blob([text], {type: 'text/csv'})), a = document.createElement('a');
+  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+$('save').addEventListener('click', () => {
+  const text = csv(), name = fileName();
+  try {
+    const f = new File([text], name, {type: 'text/csv'});
+    if (navigator.canShare && navigator.canShare({files: [f]})) {
+      navigator.share({files: [f]}).catch(err => { if (!err || err.name !== 'AbortError') download(text, name); });
+      return;
+    }
+  } catch (e) {}
+  download(text, name);
+});
+$('copy').addEventListener('click', () => {
+  const n = S.rows.length, done = $('recInfo').textContent;
+  const say = t => { $('recInfo').textContent = t; setTimeout(() => { $('recInfo').textContent = done; }, 2500); };
+  (navigator.clipboard ? navigator.clipboard.writeText(csv()) : Promise.reject())
+    .then(() => say(`Copied ${n.toLocaleString()} rows. Paste them into Notes, Numbers or a spreadsheet.`), () => say('Copy didn’t work here. Use Save CSV instead.'));
+});
+$('discard').addEventListener('click', () => { S.rows = []; S.done = null; $('recActions').hidden = true; $('recInfo').textContent = 'Recording discarded. Tap Record to start a new one.'; });
+
+/* ---------- start-up ---------- */
+readCols();
+const mq = window.matchMedia('(prefers-color-scheme: dark)');
+(mq.addEventListener ? mq.addEventListener('change', () => { readCols(); render(); }) : mq.addListener(() => { readCols(); render(); }));
+const ro = new ResizeObserver(() => draw()); ro.observe(cv);
+if (!window.isSecureContext) msg('Open this page from its https:// address so Safari can share motion data.', true);
+else if (!hasDM) msg('This browser has no motion sensor support. Open the page in Safari on your iPhone.', true);
+applyPrefs(); setStatus();
+}
+</script>
+</body>
+</html>
